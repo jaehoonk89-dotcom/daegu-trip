@@ -40,7 +40,7 @@ const view = {
     world.focus(cell, land ? 1.02 : 1.05); { const { a } = world.at(cell), d = 9 * world.k; world.want.t.x -= Math.sin(a) * d; world.want.t.z -= Math.cos(a) * d; world.want.pitch = .5; } world.want.t.y += land ? 5 : 3; const tall = g.lots(cell).some(b => b.id === 'mark'); if (tall) { world.want.t.y += 9; world.want.dist *= 1.15; } world.fast = 1.35; await this.wait(1.5); if (!on()) return galaEnd(); // 천천히 옮겨 가기
     world.night(!!f.night); top.classList.add('here'); await this.wait(1.5); if (!on()) return galaEnd();
     world.fair(cell, f, g.lots(cell)); play(f.night ? 'fly' : 'double'); await world.fairShow(cell, FAIR_SHOW[f.id]); if (!on()) return galaEnd(); if (world.parade) world.parade.bang = () => play('rumble'); play('win'); world.confetti(world.at(cell).p, 110); await this.wait(2.4); if (!on()) return galaEnd();
-    const c = el('div', 'fair news', `<div class="grow"><p class="line">${f.line}</p><div class="do"><span>🚩 ${f.city} 통행료 2배</span><span>${act[0]} ${act[1]}</span></div></div>`), human = g.seats.some(s => !s.cpu); let ok; const tap = new Promise(r => { ok = r; }); c.append(button('go', '알았어요', () => ok())); $('center').append(c);
+    const c = el('div', 'fair news', `<div class="grow"><p class="line">${f.line}</p><div class="do"><span>${fairAt(f)}</span><span>${act[0]} ${act[1]}</span></div></div>`), human = g.seats.some(s => !s.cpu); let ok; const tap = new Promise(r => { ok = r; }); c.append(button('go', '알았어요', () => ok())); $('center').append(c);
     await Promise.race([this.wait(human ? 11 : 4), tap]); while (paused) await sleep(120); galaEnd();
   },
   async fairEnd() { if (!game) return; world.paradeEnd(); world.focus(world.pets[game.s.turn].cell); world.fast = 1.2; await this.wait(1.9); }, // 천천히 돌아오기
@@ -124,7 +124,8 @@ const view = {
   fail(e) { console.error(e); store.set('kk-save', null); $('screen').replaceChildren(); const f = el('div', 'full dim'), p = el('div', 'panel', '<h3>앗, 문제가 생겼어요</h3>'); p.append(button('go', '처음으로', home)); f.append(p); $('screen').append(f); },
 };
 function galaEnd() { document.body.classList.remove('festa'); document.querySelectorAll('.gala, .news').forEach(e => e.remove()); }
-const poster = (f, act = FAIR_ACT[f.act]) => `<div class="mon"><b>${f.month}</b>월</div><div class="grow"><h2>${f.icon} ${f.name}</h2><p>📍 ${f.where}</p><p class="line">${f.line}</p><div class="do"><span>🚩 ${f.city} 통행료 2배</span><span>${act[0]} ${act[1]}</span></div></div>`;
+const fairAt = f => f.city === '축제' ? '🎉 축제 칸에 오면 +20만원' : `🚩 ${f.city} 통행료 2배`;
+const poster = (f, act = FAIR_ACT[f.act]) => `<div class="mon"><b>${f.month}</b>월</div><div class="grow"><h2>${f.icon} ${f.name}</h2><p>📍 ${f.where}</p><p class="line">${f.line}</p><div class="do"><span>${fairAt(f)}</span><span>${act[0]} ${act[1]}</span></div></div>`;
 function calendar(back) { // 대구 축제 달력
   const met = store.get('kk-fair') || {}, p = el('div', 'panel', '<h3>🎪 대구 축제 달력</h3>'), g = el('div', 'cal'); for (const f of FAIRS) g.append(el('div', met[f.id] ? 'met' : '', `<span class="m">${f.month}월</span><span class="i">${f.icon}</span><span><b>${f.name}</b><small>${f.where}</small></span>`));
   p.append(el('p', 'hint', `게임에서 만난 축제 <b>${FAIRS.filter(f => met[f.id]).length}</b> / ${FAIRS.length}`), g, el('p', 'credit', '2026년에 열린 때예요. 날짜는 해마다 달라요'), button('wide', '닫기', back)); screen('dim', p);
@@ -182,7 +183,7 @@ function menu() {
 function info(i) { // 판을 톡 누르면 도시 이야기
   const c = game.board[i], l = game.lots(i), p = el('div', 'panel', `<h3 style="font-size:20px">${c.icon} ${c.name}</h3>`), r = MAPS[game.s.map].regions[c.region], e = el('div', 'rules'), f = game.fair; if (f && game.s.fair.cell === i) p.append(el('div', 'fair', poster(f)));
   if (c.kind === 'city') { e.append(el('div', '', `<span class="i">${r.icon}</span>${TOUR[c.name] || r.name + ' · ' + c.landmark}`)); for (const b of l) { const d = el('div', '', `<span class="i">${b.icon}</span><span>${b.name} ${'⭐'.repeat(b.level - 1)}<br><small style="color:${COLORS[b.seat]}">${game.seats[b.seat].name}</small></span>`); d.style.border = '3px solid ' + COLORS[b.seat]; e.append(d); } for (const s of game.seats) { const t = game.toll(i, s.i); if (t) e.append(el('div', '', `<span class="i">🚩</span>${s.name} 통행료 ${won(t)}`)); } if (!l.length) e.append(el('div', '', '<span class="i">🏗️</span>아직 빈 도시예요')); }
-  else e.append(el('div', '', `<span class="i">${c.icon}</span>${c.kind === 'town' ? '특산물을 받는 동네예요' : c.act === 'jail' && game.s.map === 'daegu' ? '행정복지센터, 도서관, 은행… 더위를 피해 쉬어 가요' : c.act === 'door' ? '사막별이나 꼬물 우주선으로 가요' : '특별한 칸이에요'}`)); paused = true; p.append(e, button('wide', '닫기', () => { paused = false; $('screen').replaceChildren(); })); screen('dim', p);
+  else e.append(el('div', '', `<span class="i">${c.icon}</span>${c.place ? c.place + '가 동네를 지켜 줘요' : c.kind === 'town' ? '특산물을 받는 동네예요' : c.act === 'jail' && game.s.map === 'daegu' ? '행정복지센터, 도서관, 은행… 더위를 피해 쉬어 가요' : c.act === 'door' ? '사막별이나 꼬물 우주선으로 가요' : '특별한 칸이에요'}`)); paused = true; p.append(e, button('wide', '닫기', () => { paused = false; $('screen').replaceChildren(); })); screen('dim', p);
 }
 $('menuBtn').onclick = () => { play('tap'); menu(); };
 $('mapBtn').onclick = () => { play('tap'); if (!game) return; world.pinned = !world.pinned; $('mapBtn').textContent = world.pinned ? '🔍' : '🗺️'; if (world.pinned) { tags(); world.overview(true); } else world.focus(world.pets[game.s.turn].cell); };

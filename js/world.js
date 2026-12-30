@@ -125,7 +125,7 @@ export class World {
     });
     for (const [g, mat] of [[sides, new THREE.MeshLambertMaterial({ vertexColors: true })], [faces, new THREE.MeshLambertMaterial({ map: A.t })], [plots, new THREE.MeshLambertMaterial({ map: B.t })]]) { const e = new THREE.Mesh(this.join(g), mat); e.receiveShadow = true; e.userData.own = 1; this.set.add(e); }
     this.gate = null; const d = m.board.findIndex(c => c.act === 'door'); if (d >= 0) this.makeGate(d);
-    this.fan = null; if (m.id === 'daegu') this.makeShelter(m.board.findIndex(c => c.act === 'jail'));
+    this.fan = null; if (m.id === 'daegu') { this.makeShelter(m.board.findIndex(c => c.act === 'jail')); this.makeFire(m.board.findIndex(c => c.place)); }
   }
   makeShelter(i) { // 무더위쉼터: 건물, 간판, 옥상의 큰 선풍기
     const g = new THREE.Group(), s = this.m.size / 23.6, own = o => { o.userData.own = 1; return o; }, b = this.model('F|shelter'); if (!b) return; g.add(b);
@@ -134,6 +134,10 @@ export class World {
     const w = own(new THREE.MeshLambertMaterial({ color: '#ffffff' })), c = own(new THREE.MeshLambertMaterial({ color: '#4db8ee' })), fan = this.fan = new THREE.Group(), add = (to, geo, mat, x, y, z) => { const o = own(new THREE.Mesh(geo, mat)); o.position.set(x, y, z); o.castShadow = true; to.add(o); return o; };
     add(g, new THREE.CylinderGeometry(.4, .7, 4, 10), w, -2.6, 14, -3.4); fan.position.set(-2.6, 17.4, -2.7); for (let k = 0; k < 4; k++) { const e = add(fan, new THREE.SphereGeometry(1, 12, 8), c, Math.cos(k * 1.571) * 1.9, Math.sin(k * 1.571) * 1.9, 0); e.scale.set(1.7, .95, .22); e.rotation.z = k * 1.571 + .3; } add(fan, new THREE.SphereGeometry(.8, 12, 8), w, 0, 0, .2); add(g, new THREE.TorusGeometry(4, .24, 8, 30), w, -2.6, 17.4, -2.7); g.add(fan);
     g.scale.setScalar(s); this.put(g, i, 0, -2, -this.m.size / 2 - 10.6 * s); this.set.add(g);
+  }
+  makeFire(i) { // 죽전119안전센터
+    const g = this.model('F|fire119'), s = this.m.size / 23.6; if (!g || i < 0) return; const cv = document.createElement('canvas'), q = cv.getContext('2d'); cv.width = 768; cv.height = 128; q.fillStyle = '#d8232a'; q.beginPath(); q.roundRect(4, 4, 760, 120, 26); q.fill(); q.lineWidth = 8; q.strokeStyle = '#fff'; q.stroke(); q.font = `900 78px ${FONT}`; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillStyle = '#fff'; q.fillText('죽전119안전센터', 384, 68, 700);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const sign = new THREE.Mesh(new THREE.PlaneGeometry(15, 2.5), new THREE.MeshBasicMaterial({ map: t, transparent: true })); sign.userData.own = 1; sign.position.set(-2.3, 10.6, 1.6); sign.rotation.x = -.2; g.add(sign); g.scale.setScalar(s); this.put(g, i, 0, -2, -this.m.size / 2 - 10.8 * s); this.set.add(g);
   }
   makeGate(i) { // 빙글빙글 차원문
     const cv = document.createElement('canvas'), q = cv.getContext('2d'); cv.width = cv.height = 256; for (let r = 126; r > 2; r -= 2) { q.fillStyle = `hsl(${250 + r * .7} 90% ${72 - r * .28}%)`; q.beginPath(); q.arc(128, 128, r, 0, 7); q.fill(); } q.lineCap = 'round'; for (let a = 0; a < 5; a++) { q.strokeStyle = a % 2 ? '#fff6' : '#9ff4ffb0'; q.lineWidth = 9; q.beginPath(); for (let t = 0; t < 60; t++) { const r = t * 2, w = a * 1.257 + t * .085; q.lineTo(128 + Math.cos(w) * r, 128 + Math.sin(w) * r); } q.stroke(); }

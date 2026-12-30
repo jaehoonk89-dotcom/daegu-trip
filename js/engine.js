@@ -263,7 +263,7 @@ export class Game {
       if (this.fair && this.s.fair.cell === s.cell) await this.fairGift(n);
       await this.city(n, s.cell);
     } else if (c.kind === 'town') {
-      const g = any(c.gifts); s.gifts.push(g); s.visited[c.name] = 1; this.v.sound('gift'); await this.tell('🎁', g, `${c.name} 특산물! +${won(5)}`, { t: 1.3 });
+      const g = any(c.gifts); s.gifts.push(g); s.visited[c.name] = 1; this.v.sound('gift'); await this.tell('🎁', g, `${c.place ? c.place + ' 선물' : c.name + ' 특산물'}! +${won(5)}`, { t: 1.3 });
       this.money(n, 5 + (this.perk(s) === 'gift' ? 5 : 0));
       if (s.gifts.length % 3 === 0) { await this.tell('🎁', '선물 셋 모음!', '+30만원', { t: 1.3 }); this.money(n, 30); }
       await this.sets(n);
@@ -341,7 +341,7 @@ export class Game {
     if (c % 3 === 0) { await this.tell('🎪', `축제 도장 ${c}개!`, '+60만원', { party: true, color: n, t: 1.7 }); this.money(n, 60); }
   }
   async corner(n) { // 축제 칸: 이달의 축제에 놀러 가거나 내 도시에 축제 열기
-    const s = this.seats[n], f = this.fair, own = Object.keys(this.s.owned).some(i => this.mine(i, n)); if (!f) return this.festival(n); const fresh = !s.fs?.[f.id];
+    const s = this.seats[n], f = this.fair, own = Object.keys(this.s.owned).some(i => this.mine(i, n)); if (!f) return this.festival(n); if (this.s.fair.cell === s.cell) { await this.fairGift(n); return this.festival(n); } const fresh = !s.fs?.[f.id];
     const p = await this.choose(n, '🎉 어떤 축제로 갈까?', '', [{ id: 'go', icon: f.icon, label: f.name, sub: fresh ? '슝! 선물 +20만원' : '슝! 놀러 가기' }, own ? { id: 'my', icon: '🎉', label: '내 도시에 축제 열기', sub: '통행료 2배' } : { id: 'my', icon: '💵', label: '여기서 구경하기', sub: '+10만원' }], fresh && this.owner(this.s.fair.cell) === null ? 'go' : own ? 'my' : 'go');
     if (p === 'my') return this.festival(n);
     const old = s.pass; s.pass = 0; s.guest = true; await this.fly(n, this.s.fair.cell, true); await this.land(n, true); delete s.guest; if (old === undefined) delete s.pass; else s.pass = old;

@@ -8,29 +8,36 @@ const FONT = '"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",
 const TOP = 2.4; // 칸 윗면 높이
 const lin = new Uint16Array(256); // sRGB 색을 선형으로
 for (let i = 0; i < 256; i++) { const c = i / 255; lin[i] = 65535 * (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); }
+const near = a => Math.atan2(Math.sin(a), Math.cos(a)); // 가까운 쪽으로 돌기
 const ease = { out: t => 1 - (1 - t) ** 3, back: t => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2, inout: t => t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2 };
 
+async function inflate(b, size) { // 눌러 담은 자료 펴기. 옛 휴대폰에는 푸는 도구가 없어서 그때만 하나 받아 와요
+  try { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); }
+  catch { const { inflateSync } = await import('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/libs/fflate.module.js'); return inflateSync(b, { out: new Uint8Array(size) }); }
+}
 class Pack { // 블렌더에서 구운 모형 묶음
   constructor(index, bin) { this.index = index; this.bin = bin; this.made = {}; }
   static async load(name, tick) { // 모형 자료는 글자(base64)로 담겨 있어요
-    const r = await fetch(name + '.json'); if (!r.ok) throw new Error(name + ' ' + r.status); let j;
+    const r = await fetch('m/' + name + '.json'); if (!r.ok) throw new Error(name + ' ' + r.status); let j;
     if (r.body && tick) {
-      const guess = { daegu: 11e6, dune: 5.8e6, hive: 5.6e6 }[name] || 8e6, dec = new TextDecoder(), parts = [], rd = r.body.getReader(); let n = 0;
+      const guess = { daegu: 3.84e6, dune: 1.39e6, hive: 1.28e6 }[name] || 8e5, dec = new TextDecoder(), parts = [], rd = r.body.getReader(); let n = 0;
       for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(dec.decode(value, { stream: true })); n += value.length; tick(Math.min(1, n / guess)); }
       j = JSON.parse(parts.join('') + dec.decode());
     } else j = await r.json();
     const t = atob(j.bin), b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i);
-    return new Pack(j.index, b.buffer);
+    return new Pack(j.index, await inflate(b, j.size));
   }
   geo(name) {
     if (this.made[name]) return this.made[name];
     const e = this.index[name]; if (!e) return null; const out = {};
     for (const g in e.g) {
-      const [off, nv, ni, wide] = e.g[g], P = new Int16Array(this.bin, off, nv * 8), N = new Int8Array(this.bin, off, nv * 16), C = new Uint8Array(this.bin, off, nv * 16);
-      const p = new Float32Array(nv * 3), n = new Int8Array(nv * 4), c = new Uint16Array(nv * 4);
-      for (let i = 0; i < nv; i++) for (let k = 0; k < 4; k++) { if (k < 3) { p[i * 3 + k] = P[i * 8 + k] * e.k + e.c[k]; n[i * 4 + k] = N[i * 16 + 8 + k]; c[i * 4 + k] = lin[C[i * 16 + 12 + k]]; } else c[i * 4 + 3] = C[i * 16 + 15] * 257; }
+      const [off, nv, ni, wide] = e.g[g], B = this.bin, p = new Float32Array(nv * 3), n = new Int8Array(nv * 4), c = new Uint16Array(nv * 4); let o = off; // 앞 점과의 차이만 적혀 있어요
+      for (let k = 0; k < 3; k++) { let v = 0; for (let i = 0; i < nv; i++) { const d = B[o + i] | B[o + nv + i] << 8; v += d & 1 ? -(d + 1) / 2 : d / 2; p[i * 3 + k] = v * e.k + e.c[k]; } o += nv * 2; }
+      for (let k = 0; k < 3; k++) { let v = 0; for (let i = 0; i < nv; i++) { v = v + B[o + i] & 255; n[i * 4 + k] = (v << 24 >> 24) * 2; } o += nv; }
+      for (let k = 0; k < 4; k++) { let v = 0; for (let i = 0; i < nv; i++) { v = v + B[o + i] & 255; c[i * 4 + k] = k < 3 ? lin[v] : v * 257; } o += nv; }
+      const ix = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let top = -1; for (let i = 0; i < ni; i++) { let d = B[o + i] | B[o + ni + i] << 8; if (wide > 2) d |= B[o + ni * 2 + i] << 16; const v = top + 1 - d; ix[i] = v; if (v > top) top = v; }
       const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.BufferAttribute(p, 3)); q.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); q.setAttribute('color', new THREE.BufferAttribute(c, 4, true));
-      q.setIndex(new THREE.BufferAttribute(wide ? new Uint32Array(this.bin.slice(off + nv * 16, off + nv * 16 + ni * 4)) : new Uint16Array(this.bin, off + nv * 16, ni), 1)); out[g] = q;
+      q.setIndex(new THREE.BufferAttribute(ix, 1)); out[g] = q;
     }
     return this.made[name] = out;
   }
@@ -51,19 +58,19 @@ export class World {
     };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1900, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }, vertexShader: 'varying float h; void main(){ h=normalize(position).y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform vec3 a,b; varying float h; void main(){ gl_FragColor=vec4(mix(b,a,smoothstep(-.02,.5,h)),1.);\n#include <colorspace_fragment>\n}' }));
     s.add(this.sky); this.tweens = new Set(); this.pets = []; this.look = { t: V(0, 0, 0), yaw: 0, pitch: .8, dist: 400 }; this.want = { t: V(0, 0, 0), yaw: 0, pitch: .8, dist: 400 }; this.vel = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, dist: 0 }; this.shift = 0; this.speed = 1; this.spin = 0; this.packs = {};
-    this.fx = new THREE.Group(); s.add(this.fx); this.marks = []; this.clock = performance.now(); this.makeDice(); this.makeConfetti(); this.resize(); addEventListener('resize', () => this.resize());
+    this.fx = new THREE.Group(); s.add(this.fx); this.marks = []; this.clock = performance.now(); this.makeDice(); this.makeConfetti(); this.makeDust(); this.resize(); addEventListener('resize', () => this.resize());
     canvas.addEventListener('webglcontextlost', e => e.preventDefault());
     const loop = now => { requestAnimationFrame(loop); if (!document.hidden) this.tick(now); }; requestAnimationFrame(loop);
   }
   resize() { const { w, h } = stage; this.w = w; this.h = h; this.sharp(); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.offset(); if (this.over) this.overview(true); this.slow = .012; this.rest = performance.now(); }
   sharp() { this.budget ||= 2.1e6; this.ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(this.budget / (this.w * this.h))); this.r.setPixelRatio(this.ratio); } // 화면이 커져도 그리는 점의 수에는 한도가 있어요
   busy() { // 움직이는 것이 있나? 없으면 천천히 그려요
-    for (const t of this.tweens) if (!t.quiet) return true; const L = this.look, W = this.want; if (this.conf.life > 0 || this.parade) return true;
+    for (const t of this.tweens) if (!t.quiet) return true; const L = this.look, W = this.want; if (this.conf.life > 0 || this.dst.live > 0 || this.parade) return true;
     return !this.spin && (L.t.distanceToSquared(W.t) > .02 || Math.abs(L.dist - W.dist) > .3 || Math.abs(L.pitch - W.pitch) > .002 || Math.abs(Math.sin((L.yaw - W.yaw) / 2)) > .001);
   }
   tick(now) {
     if (this.sleep) { this.clock = now; return; } // 첫 화면은 그림이라 쉬어요
-    const gap = now - this.clock, live = this.busy(); if (gap < (live ? 13 : this.spin ? 30 : 44)) return;
+    const gap = now - this.clock, live = this.busy(); if (gap < (live ? 13 : 30)) return;
     if (live && this.live && gap < 200) { this.slow = this.slow * .95 + gap / 1000 * .05; if (this.slow > .025 && now - this.rest > 2500) { this.rest = now; this.slow = .012; if (this.budget > 6e5) { this.budget = Math.max(5.5e5, Math.min(this.budget, this.w * this.h * this.ratio ** 2) * .68); this.sharp(); } else if (this.sun.castShadow) this.sun.castShadow = false; } }
     this.live = live; this.frame(now);
   }  offset() { const { w, h } = this, land = w > h && h <= 620; const c = this.cover; this.cam.setViewOffset(w, h, land && c ? c[0] * .5 : 0, land ? h * .02 * this.shift : c ? c[1] * .45 - h * .03 : h * .02 * this.shift, w, h); this.cam.updateProjectionMatrix(); }
@@ -75,10 +82,11 @@ export class World {
     const T = this.fast || .62, U = this.vel, om = 2 / T, x = om * dt, ex = 1 / (1 + x + .48 * x * x + .235 * x * x * x), glide = (now, to, key) => { const c = now - to, q = (U[key] + om * c) * dt; U[key] = (U[key] - om * q) * ex; return to + (c + q) * ex; }; for (const a of 'xyz') L.t[a] = glide(L.t[a], W.t[a], a); let dy = (W.yaw - L.yaw) % (Math.PI * 2); if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2; L.yaw = glide(L.yaw, L.yaw + dy, 'yaw'); L.pitch = glide(L.pitch, W.pitch, 'pitch'); L.dist = glide(L.dist, W.dist, 'dist');
     const c = Math.cos(L.pitch) * L.dist; this.cam.position.set(L.t.x + Math.sin(L.yaw) * c, L.t.y + Math.sin(L.pitch) * L.dist, L.t.z + Math.cos(L.yaw) * c); this.cam.lookAt(L.t); if (this.scene.fog) { this.scene.fog.near = L.dist + 380; this.scene.fog.far = L.dist + 1500; }
     for (const m of this.marks) { const w = .5 + .5 * Math.sin(this.time * 5); if (m.ring) { m.ring.material.opacity = .25 + w * .5; } if (m.bob) m.bob.position.y = m.y + w * 2.2; }
-    for (const p of this.pets) if (p && !p.busy && !calm) p.body.scale.set(1 - Math.sin(this.time * 3 + p.n) * .012, 1 + Math.sin(this.time * 3 + p.n) * .022, 1);
+    if (!calm) for (const p of this.pets) if (p && !p.busy && !p.flex) { const me = p.n === this.who ? 1.7 : 1, q = Math.sin(this.time * 2.6 + p.n * 1.7) * .02 * me; this.squash(p, q); p.body.rotation.z = Math.sin(this.time * 1.3 + p.n * 1.7) * .022 * me; } // 숨쉬기와 살랑살랑
+    const H = this.halo, P = this.pets[this.who]; H.visible = !!P && !this.over; if (H.visible) { const w = .5 + .5 * Math.sin(this.time * 3.2), up = Math.max(0, P.g.position.y - TOP), s = P.g.scale.x * (1 + w * .07) * Math.max(.01, 1 - up / 40); H.position.set(P.g.position.x, TOP + .3, P.g.position.z); H.scale.set(s, s, 1); H.material.opacity = .85 - w * .35; }
     if (this.gate) this.gate.rotation.z -= dt * 1.1;
     if (this.fan && !calm) this.fan.rotation.z -= dt * 5;
-    if (this.conf.life > 0) this.stepConfetti(dt);
+    if (this.conf.life > 0) this.stepConfetti(dt); if (this.dst.live > 0) this.stepDust(dt);
     if (this.fairG) this.stepFair(dt); if (this.parade) this.stepParade(dt);
     this.r.render(this.scene, this.cam);
   }
@@ -97,6 +105,10 @@ export class World {
     for (const n of ['Theme', 'Decor', 'Map']) { const g = this.model(`M|${id}|${n}`, 0, n !== 'Decor'); if (g) { if (n === 'Map') g.position.y = .2; set.add(g); } }
     this.makeBoard(); this.tagSig = null; this.tags = new THREE.Group(); this.tags.visible = false; set.add(this.tags);
     this.land = m.board.map(() => []); this.lots = m.board.map(() => null); this.r.shadowMap.needsUpdate = true;
+  }
+  warm() { // 쉬는 틈에 미리 준비해 두면 놀 때 멈칫하지 않아요
+    this.r.compile(this.scene, this.cam); for (const l of this.dieMats) for (const m of l) this.r.initTexture(m.map); for (const e of ['🎉', '🔧', '⚠️', '👑', '⭐', '🌟', '🛟']) this.r.initTexture(this.emoji(e).material.map);
+    const pack = this.pack, list = Object.keys(pack.index), step = () => { if (this.pack !== pack || !list.length) return; pack.geo(list.pop()); setTimeout(step, 30); }; step();
   }
   model(name, seat = 0, shadow = true, pack = this.pack) {
     const g = pack.geo(name); if (!g) return null; const o = new THREE.Group();
@@ -124,6 +136,7 @@ export class World {
       const cell = { c, i, own: null }; this.paint(cell); return cell;
     });
     for (const [g, mat] of [[sides, new THREE.MeshLambertMaterial({ vertexColors: true })], [faces, new THREE.MeshLambertMaterial({ map: A.t })], [plots, new THREE.MeshLambertMaterial({ map: B.t })]]) { const e = new THREE.Mesh(this.join(g), mat); e.receiveShadow = true; e.userData.own = 1; this.set.add(e); }
+    A.t.needsUpdate = B.t.needsUpdate = true; this.r.initTexture(A.t); this.r.initTexture(B.t); A.on = true;
     this.gate = null; const d = m.board.findIndex(c => c.act === 'door'); if (d >= 0) this.makeGate(d);
     this.fan = null; if (m.id === 'daegu') { this.makeShelter(m.board.findIndex(c => c.act === 'jail')); this.makeFire(m.board.findIndex(c => c.place)); }
   }
@@ -156,7 +169,9 @@ export class World {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     if (c.act !== 'door') { g.font = `${c.kind === 'city' ? 56 : 92}px ${FONT}`; g.fillStyle = '#000'; g.fillText(c.icon, 128, c.kind === 'city' ? 146 : 100); }
     let f = 46; do g.font = `900 ${f}px ${FONT}`; while (g.measureText(c.name).width > (own === null ? 232 : 198) && --f > 20); g.strokeStyle = '#ffffffd0'; g.lineWidth = 8; g.strokeText(c.name, 128, 208); g.fillStyle = '#3a2d28'; g.fillText(c.name, 128, 208);
-    g.lineWidth = own === null ? 8 : 22; g.strokeStyle = own === null ? col : COLORS[own]; g.strokeRect(g.lineWidth / 2, g.lineWidth / 2, 256 - g.lineWidth, 256 - g.lineWidth); g.restore(); this.atlas.t.needsUpdate = true;
+    g.lineWidth = own === null ? 8 : 22; g.strokeStyle = own === null ? col : COLORS[own]; g.strokeRect(g.lineWidth / 2, g.lineWidth / 2, 256 - g.lineWidth, 256 - g.lineWidth); g.restore(); if (!this.atlas.on) return; // 다 그린 뒤로는 바뀐 한 칸만 보내요
+    if (!this.one) { const cv = document.createElement('canvas'); cv.width = cv.height = 256; this.one = new THREE.CanvasTexture(cv); this.one.colorSpace = THREE.SRGBColorSpace; }
+    const q = this.one.image.getContext('2d'); q.drawImage(this.atlas.cv, i % 8 * 256, (i >> 3) * 256, 256, 256, 0, 0, 256, 256); this.r.copyTextureToTexture(this.one, this.atlas.t, null, new THREE.Vector2(i % 8 * 256, 1280 - ((i >> 3) + 1) * 256));
   }  text(lines, bg, fg = '#fff') { // 화면을 보는 이름표
     const cv = document.createElement('canvas'), g = cv.getContext('2d'); cv.width = 256; cv.height = 112; g.font = `900 40px ${FONT}`; g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, 248, 104, 34); g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = fg; let f = 44; do g.font = `900 ${f}px ${FONT}`; while (g.measureText(lines).width > 226 && --f > 16); g.fillText(lines, 128, 58);
@@ -176,12 +191,17 @@ export class World {
   building(i, b, k) {
     const c = this.m.board[i], big = b.id === 'mark', o = this.model(big ? 'L|' + c.name : `S|${c.name}|${b.id}`, b.seat) || this.model(`S|${c.name}|market`, b.seat); if (!o) return null;
     const two = this.m.id === 'daegu', g = new THREE.Group(), s = big ? this.m.size / 23.6 : this.m.size / 30.6 * (two ? 1.3 : 1); const plate = new THREE.Mesh(this.plate ||= new THREE.BoxGeometry(1, 1, 1), this.mat.own[b.seat]); plate.scale.set(big ? 22.6 : 9.4, .7, big ? 20.6 : 9.4); plate.position.y = .35; plate.receiveShadow = true;
-    o.position.y = big ? .6 : .5; o.scale.y = 1 + (b.level - 1) * .22; g.add(plate, o); g.scale.setScalar(s); g.userData.s = s;
+    o.position.y = big ? .6 : .5; o.scale.y = 1 + (b.level - 1) * .22; g.add(plate, o); g.scale.setScalar(s); g.userData = { s, level: b.level, seat: b.seat };
     if (big) this.put(g, i, 0, -1.8, -this.m.size / 2 - 11.5 * s); else this.put(g, i, two ? (b.id === 'a' ? -5.3 : 5.3) * s : (k - 1) * 9.9 * s, 0, -this.m.size / 2 + 5.4 * s);
     if (b.level > 1) { const e = this.emoji(b.level > 2 ? '🌟' : '⭐', big ? 7 : 5); e.position.set(0, (this.pack.index[big ? 'L|' + c.name : `S|${c.name}|${b.id}`]?.h || 9) * o.scale.y + 4, 0); g.add(e); }
     return g;
   }
-  async rise(i, k) { const o = this.land[i][k]; if (!o) return; const s = o.userData.s; this.focus(i, k === undefined ? 1 : .92); await this.anim(.85, t => { o.scale.set(s * (.4 + .6 * t), Math.max(.01, s * t), s * (.4 + .6 * t)); }, ease.back); this.r.shadowMap.needsUpdate = true; this.confetti(o.position, 34); }
+  async rise(i, k) { // 바닥판이 펴지고, 건물이 쑥 자라 말랑하게 출렁이며 자리를 잡아요
+    const o = this.land[i][k]; if (!o) return; const { s, level, seat } = o.userData, big = s > this.m.size / 26, from = level > 1 ? .8 : 0, r = (big ? 11 : 5.4) * s; let shade = 0; this.focus(i, k === undefined ? 1 : .92);
+    const pose = q => { const S = 1 - Math.exp(-6.2 * q) * Math.cos(10.5 * q) * (1 - q), wide = from ? 1 : Math.min(1, ease.out(Math.min(1, q * 3))), y = from + (1 - from) * S; o.scale.set(s * wide * (1 - (S - 1) * .45 * (q > .2)), Math.max(.01, s * y), s * wide * (1 - (S - 1) * .45 * (q > .2))); };
+    if (calm) return; pose(0); await this.wait(.3); this.dust(o.position, big ? 16 : 9, r, big ? 2.6 : 1.7); this.ring(o.position, COLORS[seat], r * 2.3);
+    await this.anim(1.25, (t, q) => { pose(q); if (q > .3 + shade * .25 && shade < 2) { shade++; this.r.shadowMap.needsUpdate = true; } }, t => t); o.scale.setScalar(s); this.r.shadowMap.needsUpdate = true; this.confetti(o.position, big ? 80 : 40);
+  }
   showcase(on) { // 첫 화면과 끝 화면: 랜드마크가 모두 선 모습
     if (this.show) { for (const o of this.show) this.set.remove(o); this.show = null; } if (on) { this.show = []; this.m.board.forEach((c, i) => { if (c.kind !== 'city' || this.cells[i].sig?.includes('"mark"')) return; const o = this.building(i, { id: 'mark', seat: i % 4, level: 1 }, 0); if (o) { this.set.add(o); this.show.push(o); } }); } this.r.shadowMap.needsUpdate = true;
   }
@@ -240,29 +260,36 @@ export class World {
     const here = this.pets.filter(p => p.cell === i).map(p => p.n).sort(), k = Math.max(0, here.indexOf(n)), c = Math.max(1, here.length), o = new THREE.Object3D(); this.put(o, i, (k - (c - 1) / 2) * (c > 3 ? 8.2 : 10) * this.k, 0, ((this.m.board[i].kind === 'city' ? 1 : -4) + (c > 1 && k % 2 ? 3.5 : 0)) * this.k); return o;
   }
   place(n, i) { const p = this.pets[n]; p.cell = i; for (const q of this.pets) if (q.cell === i && !q.busy) { const o = this.seat(q.n, i); q.g.position.copy(o.position); q.g.rotation.y = o.rotation.y; } }
-  async hop(n, from, to, d = .3) {
-    const p = this.pets[n]; p.busy = true; p.cell = to; const a = p.g.position.clone(), b = this.seat(n, to), dir = Math.atan2(b.position.x - a.x, b.position.z - a.z); this.follow(to);
-    await this.anim(d, (t, k) => { p.g.position.lerpVectors(a, b.position, k); const y = Math.sin(k * Math.PI); p.g.position.y += y * 7; p.g.rotation.y = dir; p.sh.position.y = .12 - y * 7 / p.g.scale.y; p.body.scale.set(1 + (k > .85 ? .14 : 0) - y * .06, 1 - (k > .85 ? .16 : 0) + y * .1, 1); }, t => t);
-    p.body.scale.setScalar(1); p.busy = false; if (from !== to) this.settle(from);
+  squash(p, q) { p.body.scale.set(1 - q * .55, 1 + q, 1 - q * .55); } // 늘어난 만큼 홀쭉하게
+  async hop(n, from, to, d = .3, first = true, last = true) { // 웅크렸다가 폴짝, 닿으면 말랑
+    const p = this.pets[n]; p.busy = true; p.cell = to; const a = p.g.position.clone(), b = this.seat(n, to), r0 = p.g.rotation.y, turn = near(Math.atan2(b.position.x - a.x, b.position.z - a.z) - r0), high = last ? 9.5 : 7.5; p.body.rotation.z = 0;
+    if (first && !calm) await this.anim(.2, t => { this.squash(p, -.2 * t); p.g.rotation.y = r0 + turn * t * .6; }); const r1 = p.g.rotation.y, rest = near(r0 + turn - r1); this.follow(to);
+    await this.anim(d * (last ? 1.18 : 1), (t, k) => { p.g.position.lerpVectors(a, b.position, k); const y = 4 * k * (1 - k); p.g.position.y += y * high; p.g.rotation.y = r1 + rest * ease.out(Math.min(1, k * 1.8)); p.sh.position.y = .12 - y * high / p.g.scale.y; p.sh.scale.setScalar(1 - y * .35); if (!calm) this.squash(p, Math.sin(k * Math.PI) * .15 - .2 * (Math.exp(-k * 12) + Math.exp((k - 1) * 12))); }, t => t);
+    p.busy = false; this.dust(p.g.position, last ? 9 : 3, 6.5 * this.k, last ? 1.3 : .8); if (last) { this.ring(p.g.position, COLORS[n], 17 * this.k); this.jelly(p); } if (from !== to) this.settle(from);
   }
+  jelly(p, q = .22) { if (calm) return; p.flex = (p.flex || 0) + 1; const me = p.flex; this.anim(.75, (t, k) => { if (p.flex === me) this.squash(p, -q * Math.exp(-4.2 * k) * Math.cos(15 * k)); }, t => t).then(() => { if (p.flex === me) { p.flex = 0; this.squash(p, 0); } }); }
   settle(i) { const l = this.pets.find(p => p.cell === i && !p.busy); if (l) this.place(l.n, i); }
   async flyTo(n, from, to) {
     const p = this.pets[n]; p.busy = true; p.cell = to; const a = p.g.position.clone(), b = this.seat(n, to), d = a.distanceTo(b.position); if (!this.pinned) { this.want.dist = this.reach(150); this.want.pitch = .8; }
     await this.anim(.8 + d / 260, (t, k) => { p.g.position.lerpVectors(a, b.position, t); p.g.position.y += Math.sin(k * Math.PI) * (30 + d * .16); p.g.rotation.y = b.rotation.y + k * Math.PI * 4; p.sh.visible = false; if (this.pinned) return; this.want.t.copy(p.g.position); if (k > .35) this.want.yaw = this.at(to).a; });
-    p.sh.visible = true; p.busy = false; this.place(n, to); this.settle(from); this.focus(to); this.puff(p.g.position);
+    p.sh.visible = true; p.busy = false; this.place(n, to); this.settle(from); this.focus(to); this.dust(p.g.position, 12, 8 * this.k, 1.6); this.ring(p.g.position, COLORS[n], 20 * this.k); this.jelly(p, .3);
   }
-  cheer(n) { const p = this.pets[n]; if (!p || p.busy) return; p.busy = true; const y = p.g.position.y; this.anim(.7, (t, k) => { p.g.position.y = y + Math.abs(Math.sin(k * Math.PI * 2)) * 5; }).then(() => { p.g.position.y = y; p.busy = false; }); }
-  sad(n) { const p = this.pets[n]; if (!p || p.busy) return; p.busy = true; this.anim(.7, (t, k) => { p.body.rotation.z = Math.sin(k * Math.PI * 6) * .14 * (1 - k); }).then(() => { p.body.rotation.z = 0; p.busy = false; }); }
+  cheer(n) { // 폴짝, 그리고 한 바퀴 돌며 폴짝
+    const p = this.pets[n]; if (!p || p.busy) return; p.busy = true; const y = p.g.position.y, r = p.g.rotation.y; p.body.rotation.z = 0;
+    this.anim(1.15, (t, k) => { const j = k < .45 ? k / .45 : (k - .45) / .55, h = 4 * j * (1 - j); p.g.position.y = y + h * (k < .45 ? 4 : 7.5); p.sh.position.y = .12 - (p.g.position.y - y) / p.g.scale.y; if (k >= .45) p.g.rotation.y = r + ease.inout(j) * Math.PI * 2; if (!calm) this.squash(p, h * .13 - .16 * (Math.exp(-j * 11) + Math.exp((j - 1) * 11))); }, t => t).then(() => { p.g.position.y = y; p.g.rotation.y = r; p.sh.position.y = .12; p.busy = false; this.jelly(p, .16); });
+  }
+  sad(n) { const p = this.pets[n]; if (!p || p.busy) return; p.busy = true; this.anim(1, (t, k) => { p.body.rotation.z = Math.sin(k * Math.PI * 5) * .13 * (1 - k); if (!calm) this.squash(p, -.12 * Math.sin(k * Math.PI)); }).then(() => { p.body.rotation.z = 0; p.busy = false; }); }
   // -------------------------------------------------------------- 카메라
   focus(i, zoom = 1) { if (this.pinned) return; this.over = false; this.tags.visible = false; this.spin = 0; this.fast = 0; const { a, p } = this.at(i); this.shift = 1; this.offset(); this.want.t.set(p.x, 7 * this.k, p.z); const e = 9 * this.k; this.want.t.x += -Math.sin(a) * 7 + Math.cos(a) * e; this.want.t.z += -Math.cos(a) * 7 - Math.sin(a) * e; this.want.yaw = a; this.want.pitch = .6; this.want.dist = this.reach(128 * this.k) * zoom; }
   follow(i) { if (this.pinned) return; this.focus(i); this.want.dist *= 1.12; this.fast = .46; }
   overview(on) { this.over = on; if (!on) return; this.tags.visible = true; this.spin = 0; this.fast = 0; this.shift = 0; this.offset(); const a = this.w / this.h, h = this.m.h + 26; this.want.t.set(0, 0, 6); this.want.yaw = 0; this.want.pitch = 1.05; this.want.dist = h * 1.12 / Math.tan(this.cam.fov * Math.PI / 360) / Math.min(1, a * 1.02); }
   orbit(up) { this.over = this.pinned = false; if (this.tags) this.tags.visible = false; this.shift = up ?? 0; this.offset(); this.spin = calm ? 0 : .06; this.fast = 1; this.want.t.set(0, 4, 0); this.want.pitch = .42; const a = this.w / this.h; this.want.dist = (this.m.h + 96) / Math.min(1, a * .9 + .28) * 1.35; }
   pick(x, y) { const r = this.ray ||= new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.cam); const p = r.ray.intersectPlane(new THREE.Plane(V(0, 1, 0), -TOP), V()); if (!p) return null; const i = this.cells.findIndex((c, i) => { const q = this.at(i).p; return Math.max(Math.abs(q.x - p.x), Math.abs(q.z - p.z)) < this.step / 2; }); return i < 0 ? null : i; }  // -------------------------------------------------------------- 낮과 밤
-  night(on) {
-    const m = this.m, d = m.dark, n = on || d; this.sky.material.uniforms.a.value.set(on && !d ? '#16204f' : m.sky[0]); this.sky.material.uniforms.b.value.set(on && !d ? '#50588f' : m.sky[1]);
-    this.scene.fog = new THREE.Fog(on && !d ? '#50588f' : m.sky[1], 520, 1700); this.hemi.color.set(on ? '#9fb0f0' : d ? '#eef0ff' : '#ffffff'); this.hemi.groundColor.set(on ? '#5a5a88' : d ? '#8a90c0' : m.id === 'dune' ? '#d79a5c' : '#b9cfa0'); this.hemi.intensity = on ? 1.35 : d ? 2.3 : 1.75;
-    this.sun.color.set(on ? '#c4d0ff' : d ? '#fff4ea' : m.id === 'dune' ? '#ffd9a0' : '#fff0d2'); this.sun.intensity = on ? 1.1 : d ? 1.9 : 2.5; const c = this.sun.shadow.camera, e = m.h + 60; this.sun.position.set(130, 260, 150); c.left = c.bottom = -e; c.right = c.top = e; c.near = 20; c.far = 700; c.updateProjectionMatrix(); this.r.shadowMap.needsUpdate = true;
+  night(on, soft = false) {
+    const m = this.m, d = m.dark, U = this.sky.material.uniforms, S = this.sun, H = this.hemi, low = on && !d ? '#50588f' : m.sky[1]; this.scene.fog ||= new THREE.Fog(low, 520, 1700);
+    const col = [[U.a.value, on && !d ? '#16204f' : m.sky[0]], [U.b.value, low], [this.scene.fog.color, low], [H.color, on ? '#9fb0f0' : d ? '#eef0ff' : '#ffffff'], [H.groundColor, on ? '#5a5a88' : d ? '#8a90c0' : m.id === 'dune' ? '#d79a5c' : '#b9cfa0'], [S.color, on ? '#c4d0ff' : d ? '#fff4ea' : m.id === 'dune' ? '#ffd9a0' : '#fff0d2']].map(([c, to]) => [c, c.clone(), new THREE.Color(to)]);
+    const h0 = H.intensity, s0 = S.intensity, h1 = on ? 1.35 : d ? 2.3 : 1.75, s1 = on ? 1.1 : d ? 1.9 : 2.5, me = this.dusk = (this.dusk || 0) + 1, put = t => { if (this.dusk !== me) return; for (const [c, a, b] of col) c.lerpColors(a, b, t); H.intensity = h0 + (h1 - h0) * t; S.intensity = s0 + (s1 - s0) * t; };
+    if (soft && !calm) { this.anim(1.6, put); return; } put(1); const c = S.shadow.camera, e = m.h + 60; S.position.set(130, 260, 150); c.left = c.bottom = -e; c.right = c.top = e; c.near = 20; c.far = 700; c.updateProjectionMatrix(); this.r.shadowMap.needsUpdate = true;
   }
   // -------------------------------------------------------------- 주사위
   makeDice() {
@@ -270,23 +297,36 @@ export class World {
     for (let i = 0; i < P.count; i++) { const v = V(P.getX(i), P.getY(i), P.getZ(i)), c = v.clone().clamp(V(-h, -h, -h), V(h, h, h)), d = v.clone().sub(c).normalize(); v.copy(c).addScaledVector(d, r); P.setXYZ(i, v.x, v.y, v.z); N.setXYZ(i, d.x, d.y, d.z); }
     const pips = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, 1], [-1, 1], [1, -1]], 5: [[-1, -1], [1, 1], [-1, 1], [1, -1], [0, 0]], 6: [[-1, -1], [1, 1], [-1, 1], [1, -1], [-1, 0], [1, 0]] };
     this.dieMats = COLORS.map(col => [2, 5, 1, 6, 3, 4].map(v => { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const q = cv.getContext('2d'); q.fillStyle = col; q.fillRect(0, 0, 128, 128); for (const [x, y] of pips[v]) { q.fillStyle = v === 1 ? '#ffe066' : '#fff'; q.beginPath(); q.arc(64 + x * 30, 64 + y * 30, v === 1 ? 21 : 12.5, 0, 7); q.fill(); } const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshLambertMaterial({ map: t }); }));
-    this.dice = [0, 1].map(() => { const m = new THREE.Mesh(g, this.dieMats[0]); m.visible = false; this.scene.add(m); return m; });
+    this.dice = [0, 1].map(() => { const m = new THREE.Mesh(g, this.dieMats[0]); m.visible = false; this.scene.add(m); const s = m.sh = new THREE.Mesh(new THREE.CircleGeometry(5.4, 24), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, depthWrite: false })); s.rotation.x = -Math.PI / 2; s.visible = false; this.scene.add(s); return m; });
   }
   async roll(n, a, b, power = 1) {
-    const i = this.pets[n].cell, up = { 1: [0, 0], 6: [Math.PI, 0], 2: [0, Math.PI / 2], 5: [0, -Math.PI / 2], 3: [-Math.PI / 2, 0], 4: [Math.PI / 2, 0] }, k = this.k; this.focus(i); const floor = (d) => 4 * k - .4;
+    this.dieT = (this.dieT || 0) + 1; const i = this.pets[n].cell, up = { 1: [0, 0], 6: [Math.PI, 0], 2: [0, Math.PI / 2], 5: [0, -Math.PI / 2], 3: [-Math.PI / 2, 0], 4: [Math.PI / 2, 0] }, k = this.k; this.focus(i); const floor = (d) => 4 * k - .4;
     const runs = [a, b].map((v, j) => {
-      const m = this.dice[j], from = this.put(new THREE.Object3D(), i, (j ? 9 : -9) * k, 16 + power * 7, 52 * k).position, to = this.put(new THREE.Object3D(), i, (j ? 6.4 : -6.4) * k, floor(), 27 * k).position; m.material = this.dieMats[n]; m.visible = true; m.scale.setScalar(k * 1.25);
+      const m = this.dice[j], from = this.put(new THREE.Object3D(), i, (j ? 9 : -9) * k, 16 + power * 7, 52 * k).position, to = this.put(new THREE.Object3D(), i, (j ? 6.4 : -6.4) * k, floor(), 27 * k).position; m.material = this.dieMats[n]; m.visible = m.sh.visible = true; m.scale.setScalar(k * 1.25); let hit = 0;
       const yaw = this.at(i).a + (Math.random() - .5) * .7, end = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(up[v][0], 0, up[v][1]))), ax = V(Math.random() - .5, .3, Math.random() - .5).normalize(), turns = 9 + power * 3 + j * 2;
-      return this.anim(.95 + j * .08, (t, q) => { m.position.lerpVectors(from, to, ease.out(q)); const h = q < .5 ? 1 - (q / .5) ** 2 : q < .8 ? .34 * (1 - ((q - .65) / .15) ** 2) : .1 * (1 - ((q - .9) / .1) ** 2); m.position.y = to.y + Math.max(0, h) * (from.y - to.y); m.quaternion.copy(end).premultiply(new THREE.Quaternion().setFromAxisAngle(ax, (1 - ease.out(q)) * turns)); }, t => t);
-    }); await Promise.all(runs);
+      return this.anim(1.2 + j * .12, (t, q) => { m.position.lerpVectors(from, to, ease.out(q)); const h = q < .5 ? 1 - (q / .5) ** 2 : q < .8 ? .34 * (1 - ((q - .65) / .15) ** 2) : .1 * (1 - ((q - .9) / .1) ** 2); m.position.y = to.y + Math.max(0, h) * (from.y - to.y); m.quaternion.copy(end).premultiply(new THREE.Quaternion().setFromAxisAngle(ax, (1 - ease.out(q)) * turns)); const f = Math.max(0, h); m.sh.position.set(m.position.x, to.y - 4.1 * k, m.position.z); m.sh.scale.setScalar(k * (1.1 - f * .5)); m.sh.material.opacity = .3 - f * .2;
+        if (q > [.5, .8, 9][hit]) { this.dust(m.sh.position, hit ? 3 : 6, 6 * k, hit ? .8 : 1.3); hit++; } }, t => t);
+    }); await Promise.all(runs); if (a !== b) for (const m of this.dice) this.anim(.45, (t, q) => m.scale.setScalar(k * 1.25 * (1 + Math.sin(q * Math.PI) * .13)), t => t);
   }
-  async twin(n) { const at = this.dice[0].position.clone().add(this.dice[1].position).multiplyScalar(.5); this.confetti(at, 160); this.cheer(n); await Promise.all(this.dice.map((m, j) => { const y = m.position.y, s = this.k * 1.25, r = m.rotation.y; return this.anim(.95, (t, k) => { m.position.y = y + Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k * .55) * 13 * this.k; m.scale.setScalar(s * (1 + Math.sin(k * Math.PI) * .28)); }, t => t).then(() => { m.position.y = y; m.scale.setScalar(s); }); })); }
-  hideDice() { for (const d of this.dice) d.visible = false; }
+  async twin(n) { const at = this.dice[0].position.clone().add(this.dice[1].position).multiplyScalar(.5); this.confetti(at, 160); this.cheer(n); await Promise.all(this.dice.map((m, j) => { const y = m.position.y, s = this.k * 1.25, r = m.rotation.y; return this.anim(.95, (t, k) => { m.position.y = y + Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k * .55) * 13 * this.k; m.scale.setScalar(s * (1 + Math.sin(k * Math.PI) * .28)); m.sh.scale.setScalar(this.k * (1.1 - (m.position.y - y) / this.k * .03)); }, t => t).then(() => { m.position.y = y; m.scale.setScalar(s); }); })); }
+  hideDice(soft) { // 뿅 줄어들며 사라져요
+    const me = this.dieT = (this.dieT || 0) + 1, off = () => { if (this.dieT === me) for (const d of this.dice) d.visible = d.sh.visible = false; }; if (!soft || !this.dice[0].visible) return off();
+    const s = this.dice[0].scale.x; this.anim(.35, t => { if (this.dieT === me) for (const d of this.dice) { d.scale.setScalar(Math.max(.01, s * (1 - t))); d.sh.scale.setScalar(Math.max(.01, s * .9 * (1 - t))); } }).then(off);
+  }
   // -------------------------------------------------------------- 반짝이
   makeConfetti() { const N = 160, m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), N); m.frustumCulled = false; m.visible = false; const c = new THREE.Color(); for (let i = 0; i < N; i++) m.setColorAt(i, c.set(['#ff6b6b', '#ffd43b', '#51cf66', '#4dabf7', '#f783ac', '#ffffff'][i % 6])); this.scene.add(m); this.conf = { m, N, life: 0, p: Array.from({ length: N }, () => ({ x: V(), v: V(), r: 0 })), o: new THREE.Object3D(), n: 0 }; }
   confetti(at, n = 90) { if (calm) return; const c = this.conf; c.n = Math.min(c.N, n); c.life = 1.9; c.m.visible = true; for (let i = 0; i < c.N; i++) { const p = c.p[i], a = Math.random() * 6.3, s = 9 + Math.random() * 22; p.x.copy(at); p.x.y += i < c.n ? 9 : -999; p.v.set(Math.cos(a) * s, 24 + Math.random() * 26, Math.sin(a) * s); p.r = Math.random() * 6; } }
   stepConfetti(dt) { const c = this.conf; c.life -= dt; for (let i = 0; i < c.N; i++) { const p = c.p[i]; p.v.y -= 42 * dt; p.v.multiplyScalar(1 - dt * 1.2); p.x.addScaledVector(p.v, dt); c.o.position.copy(p.x); c.o.rotation.set(p.r + c.life * 7, p.r * 2 + c.life * 5, 0); c.o.scale.setScalar(Math.min(1, c.life * 2)); c.o.updateMatrix(); c.m.setMatrixAt(i, c.o.matrix); } c.m.instanceMatrix.needsUpdate = true; if (c.life <= 0) c.m.visible = false; }
-  puff(p) { this.confetti(p, 14); }
+  puff(p) { this.dust(p, 14, 13 * this.k, 2); this.confetti(p, 20); }
+  makeDust() { // 몽글몽글 먼지, 바닥에 퍼지는 동그라미, 차례인 말 밑의 빛
+    const N = 60, m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: '#fff', emissive: '#6b6259' }), N), o = new THREE.Object3D(); m.frustumCulled = false; m.visible = false; m.setColorAt(0, new THREE.Color('#fff')); o.scale.setScalar(0); o.updateMatrix(); for (let k = 0; k < N; k++) m.setMatrixAt(k, o.matrix); this.scene.add(m); this.dst = { m, N, o, k: 0, live: 0, c: new THREE.Color(), p: Array.from({ length: N }, () => ({ t: 9, d: 1 })) };
+    const g = new THREE.RingGeometry(.86, 1, 56); this.rings = Array.from({ length: 6 }, () => { const e = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })); e.rotation.x = -Math.PI / 2; e.visible = false; this.scene.add(e); return e; }); this.ringN = 0;
+    this.halo = new THREE.Mesh(new THREE.RingGeometry(4.25, 5.2, 48), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, depthWrite: false })); this.halo.rotation.x = -Math.PI / 2; this.halo.visible = false; this.scene.add(this.halo); const s = this.emoji('⭐'); s.visible = false; this.scene.add(s);
+  }
+  turnOf(n) { this.who = n; if (n >= 0) this.halo.material.color.set(COLORS[n]).lerp(new THREE.Color('#fff'), .25); }
+  dust(at, n, r, size = 1) { if (calm) return; const D = this.dst, tint = this.map === 'dune' ? '#f4d9a8' : this.map === 'hive' ? '#dfe3ff' : '#fff7ea', a0 = Math.random() * 6.3; D.c.set(tint); for (let i = 0; i < n; i++) { const k = D.k = (D.k + 1) % D.N, a = a0 + i / n * 6.283 + Math.random() * .4, p = D.p[k]; p.x = at.x; p.y = at.y + .6; p.z = at.z; p.vx = Math.cos(a) * r; p.vz = Math.sin(a) * r; p.s = size * (.7 + Math.random() * .6); p.t = 0; p.d = .6 + Math.random() * .35; D.m.setColorAt(k, D.c); } D.m.instanceColor.needsUpdate = true; D.live = 1; D.m.visible = true; }
+  stepDust(dt) { const D = this.dst, o = D.o; D.live -= dt; for (let k = 0; k < D.N; k++) { const p = D.p[k]; if (p.t > p.d) continue; p.t += dt; const q = Math.min(1, p.t / p.d), e = ease.out(q); o.position.set(p.x + p.vx * e, p.y + e * p.s * 1.6, p.z + p.vz * e); o.scale.setScalar(p.s * Math.min(1, q * 6) * (1 - q * q) + .0001); o.updateMatrix(); D.m.setMatrixAt(k, o.matrix); } D.m.instanceMatrix.needsUpdate = true; if (D.live <= 0) D.m.visible = false; }
+  ring(at, color, r) { if (calm) return; const e = this.rings[this.ringN = (this.ringN + 1) % 6], me = e.userData.n = (e.userData.n || 0) + 1; e.material.color.set(color); e.position.set(at.x, at.y + .5, at.z); e.visible = true; this.anim(.8, (t, k) => { if (e.userData.n !== me) return; const s = r * (.25 + .75 * ease.out(k)); e.scale.set(s, s, 1); e.material.opacity = .8 * (1 - k); }, t => t).then(() => { if (e.userData.n === me) e.visible = false; }); }
   // -------------------------------------------------------------- 모래벌레와 꼬물이
   makeWorm() {
     const g = new THREE.Group(), skin = new THREE.MeshLambertMaterial({ color: '#b98a5e' }), skin2 = new THREE.MeshLambertMaterial({ color: '#d8ad7c' }), dark = new THREE.MeshBasicMaterial({ color: '#4a1f2a' }), white = new THREE.MeshLambertMaterial({ color: '#fff6e2' }), black = new THREE.MeshBasicMaterial({ color: '#2b1c1c' });
@@ -294,7 +334,7 @@ export class World {
     const mouth = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 5, 2, 22), dark); mouth.position.y = 37.6; g.add(mouth); for (let i = 0; i < 12; i++) { const t = new THREE.Mesh(new THREE.ConeGeometry(1, 3.4, 6), white), a = i / 12 * 6.283; t.position.set(Math.cos(a) * 5.6, 40, Math.sin(a) * 5.6); t.rotation.set(Math.sin(a) * -.5, 0, Math.cos(a) * .5); g.add(t); }
     for (const x of [-3.6, 3.6]) { const e = new THREE.Mesh(new THREE.SphereGeometry(2.3, 14, 10), white), q = new THREE.Mesh(new THREE.SphereGeometry(1.25, 12, 8), black); e.position.set(x, 31, 8.4); q.position.set(x, 31, 10.2); g.add(e, q); } return g;
   }
-  async worm(cells) { this.focus(cells[0], 1.25); await this.wait(.5); await Promise.all(cells.map(async i => { const w = this.makeWorm(); this.put(w, i, 0, -46, -2); this.scene.add(w); const y = w.position.y; await this.anim(1.7, (t, k) => { w.position.y = y + Math.sin(k * Math.PI) * 46 * this.k; w.rotation.y += .02; w.rotation.z = Math.sin(k * 9) * .08; }); this.scene.remove(w); w.traverse(o => o.geometry?.dispose()); })); }
+  async worm(cells) { this.focus(cells[0], 1.25); await this.wait(.5); await Promise.all(cells.map(async i => { const w = this.makeWorm(); this.put(w, i, 0, -46, -2); this.scene.add(w); const y = w.position.y; this.dust(this.at(i).p, 14, 13 * this.k, 2.6); await this.anim(1.7, (t, k) => { w.position.y = y + Math.sin(k * Math.PI) * 46 * this.k; w.rotation.y = Math.sin(k * 5) * .35; w.rotation.z = Math.sin(k * 9) * .08; }); this.scene.remove(w); w.traverse(o => o.geometry?.dispose()); })); }
   bug(i) { // 레이더에 보이는 꼬물이
     if (!this.kk) { const g = this.kk = new THREE.Group(), c = new THREE.MeshLambertMaterial({ color: '#7bd65f' }), w = new THREE.MeshLambertMaterial({ color: '#fff' }), k = new THREE.MeshBasicMaterial({ color: '#222' }), s = (r, m, x, y, z) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); o.position.set(x, y, z); g.add(o); }; s(4, c, 0, 3.6, 0); s(3, c, 0, 2.6, -5); s(2.1, c, 0, 1.9, -9); for (const x of [-1.6, 1.6]) { s(1.3, w, x, 5, 3); s(.7, k, x, 5.1, 4); s(.8, c, x * 1.5, 8.6, 0); } this.scene.add(g); }
     this.kk.visible = i !== null; if (i !== null) this.put(this.kk, i, 6 * this.k, 0, -1);

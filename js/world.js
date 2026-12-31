@@ -96,22 +96,22 @@ export class World {
   async loadPets() { this.packs.pets ||= await Pack.load('pets'); }
   pull(id, tick) { this.cache ||= {}; return this.cache[id] ||= Pack.load(id, tick).catch(e => { delete this.cache[id]; throw e; }); } // 한 번 받은 맵은 다시 받지 않아요
   async loadMap(id, tick) {
-    if (this.map === id) return; const token = this.token = {}, pack = await this.pull(id, tick); if (token !== this.token) return;
-    if (this.pack) this.pack.free(); if (this.set) { this.scene.remove(this.set); this.set.traverse(o => { if (o.userData.own) { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); } }); }
+    if (this.map === id) return; const token = this.token = {}, pack = await this.pull(id, tick), home = await this.pull('daegu'); if (token !== this.token) return; // 건물은 어느 세상에서나 대구 것
+    if (this.pack && this.pack !== home) this.pack.free(); this.base = home; if (this.set) { this.scene.remove(this.set); this.set.traverse(o => { if (o.userData.own) { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); } }); }
     this.fairKey = this.fairG = null; if (this.rain) this.rain.visible = false; this.pack = pack; this.map = id; const m = this.m = MAPS[id], set = this.set = new THREE.Group(); this.scene.add(set); this.clearMarks();
     this.n = m.board.length / 4; this.step = m.h * 2 / this.n; this.k = m.size / 33.4; this.night(false);
     const ground = new THREE.Mesh(new THREE.CircleGeometry(1700, 40), new THREE.MeshLambertMaterial({ color: m.ground })); ground.rotation.x = -Math.PI / 2; ground.position.y = -.4; ground.receiveShadow = true; ground.userData.own = 1; set.add(ground);
     const out = m.h + m.size / 2 + 2, base = new THREE.Mesh(new THREE.BoxGeometry(out * 2, 1.2, out * 2), new THREE.MeshLambertMaterial({ color: m.center })); base.position.y = .1; base.receiveShadow = true; base.userData.own = 1; set.add(base);
-    for (const n of ['Theme', 'Decor', 'Map']) { const g = this.model(`M|${id}|${n}`, 0, n !== 'Decor'); if (g) { if (n === 'Map') g.position.y = .2; set.add(g); } }
+    for (const n of ['Theme', 'Decor', 'Map']) { const g = this.model(`M|${id}|${n}`, 0, n !== 'Decor'); if (g) { if (m.skin) g.scale.setScalar(out / m.skin); if (n === 'Map') g.position.y = .2; set.add(g); } }
     this.makeBoard(); this.tagSig = null; this.tags = new THREE.Group(); this.tags.visible = false; set.add(this.tags);
     this.land = m.board.map(() => []); this.lots = m.board.map(() => null); this.r.shadowMap.needsUpdate = true;
   }
   warm() { // 쉬는 틈에 미리 준비해 두면 놀 때 멈칫하지 않아요
     this.r.compile(this.scene, this.cam); for (const l of this.dieMats) for (const m of l) this.r.initTexture(m.map); for (const e of ['🎉', '🔧', '⚠️', '👑', '⭐', '🌟', '🛟']) this.r.initTexture(this.emoji(e).material.map);
-    const pack = this.pack, list = Object.keys(pack.index), step = () => { if (this.pack !== pack || !list.length) return; pack.geo(list.pop()); setTimeout(step, 30); }; step();
+    const pack = this.pack, list = Object.keys(pack.index).filter(k => !this.m.skin || !/^[SL]\|/.test(k)), step = () => { if (this.pack !== pack || !list.length) return; pack.geo(list.pop()); setTimeout(step, 30); }; step();
   }
-  model(name, seat = 0, shadow = true, pack = this.pack) {
-    const g = pack.geo(name); if (!g) return null; const o = new THREE.Group();
+  model(name, seat = 0, shadow = true, pack) {
+    const g = pack ? pack.geo(name) : this.pack.geo(name) || this.base.geo(name); if (!g) return null; const o = new THREE.Group();
     for (const k in g) { const m = new THREE.Mesh(g[k], k === 'o' ? this.mat.own[seat] : this.mat[k]); m.castShadow = shadow && k !== 't'; m.receiveShadow = k !== 'g'; o.add(m); }
     return o;
   }
@@ -190,10 +190,10 @@ export class World {
   }
   building(i, b, k) {
     const c = this.m.board[i], big = b.id === 'mark', o = this.model(big ? 'L|' + c.name : `S|${c.name}|${b.id}`, b.seat) || this.model(`S|${c.name}|market`, b.seat); if (!o) return null;
-    const two = this.m.id === 'daegu', g = new THREE.Group(), s = big ? this.m.size / 23.6 : this.m.size / 30.6 * (two ? 1.3 : 1); const plate = new THREE.Mesh(this.plate ||= new THREE.BoxGeometry(1, 1, 1), this.mat.own[b.seat]); plate.scale.set(big ? 22.6 : 9.4, .7, big ? 20.6 : 9.4); plate.position.y = .35; plate.receiveShadow = true;
+    const two = !!this.m.spots, g = new THREE.Group(), s = big ? this.m.size / 23.6 : this.m.size / 30.6 * (two ? 1.3 : 1); const plate = new THREE.Mesh(this.plate ||= new THREE.BoxGeometry(1, 1, 1), this.mat.own[b.seat]); plate.scale.set(big ? 22.6 : 9.4, .7, big ? 20.6 : 9.4); plate.position.y = .35; plate.receiveShadow = true;
     o.position.y = big ? .6 : .5; o.scale.y = 1 + (b.level - 1) * .22; g.add(plate, o); g.scale.setScalar(s); g.userData = { s, level: b.level, seat: b.seat };
     if (big) this.put(g, i, 0, -1.8, -this.m.size / 2 - 11.5 * s); else this.put(g, i, two ? (b.id === 'a' ? -5.3 : 5.3) * s : (k - 1) * 9.9 * s, 0, -this.m.size / 2 + 5.4 * s);
-    if (b.level > 1) { const e = this.emoji(b.level > 2 ? '🌟' : '⭐', big ? 7 : 5); e.position.set(0, (this.pack.index[big ? 'L|' + c.name : `S|${c.name}|${b.id}`]?.h || 9) * o.scale.y + 4, 0); g.add(e); }
+    if (b.level > 1) { const e = this.emoji(b.level > 2 ? '🌟' : '⭐', big ? 7 : 5); e.position.set(0, (this.base.index[big ? 'L|' + c.name : `S|${c.name}|${b.id}`]?.h || 9) * o.scale.y + 4, 0); g.add(e); }
     return g;
   }
   async rise(i, k) { // 바닥판이 펴지고, 건물이 쑥 자라 말랑하게 출렁이며 자리를 잡아요

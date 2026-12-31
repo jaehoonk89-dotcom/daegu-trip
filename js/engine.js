@@ -80,7 +80,6 @@ export class Game {
     const s = this.seats[n]; let w = s.money;
     for (const i in this.s.owned) for (const b of this.lots(i)) if (b.seat === n) w += this.worth(this.board[i], b);
     if (this.s.map === 'dune') w += s.spice * this.spicePrice();
-    if (this.s.home) for (const i in this.s.home.owned) for (const b of this.s.home.owned[i]) if (b.seat === n) w += this.worth(MAPS.daegu.board[i], b, MAPS.daegu);
     return Math.max(0, w - (s.loan || 0));
   }
   rank(n) { const w = this.wealth(n); return 1 + this.seats.filter(x => x.i !== n && this.wealth(x.i) > w).length; }
@@ -310,7 +309,7 @@ export class Game {
         { const l = this.board.map((x, i) => x.act === 'vent' && i !== s.cell ? i : -1).filter(i => i >= 0); this.money(n, 10); await this.tell('🕳️', '환풍구 지름길!', '엉금엉금… 뿅! +10만원', { t: 1.3 }); await this.fly(n, any(l)); } break;
       case 'lab':
         if (s.mission) { this.money(n, 10); break; }
-        if (await this.choose(n, '🧫 비밀 임무: 표본 회수', t.missionTurns + '차례 안에 초록 둥지에 가기!', [{ id: 'y', icon: '🧫', label: '해 볼래!', sub: '성공 +' + won(t.missionPay) }, { id: 'n', icon: '🙅', label: '안 할래', sub: '+10만원' }], 'y') === 'y') { s.mission = t.missionTurns + 1; await this.tell('🧫', '쉿! 비밀 임무 시작', '친구와 같은 칸에서 만나면 들켜요', { cells: this.tagged('nest') }); } else this.money(n, 10); break;
+        if (await this.choose(n, '🧫 비밀 임무: 표본 회수', t.missionTurns + '차례 안에 물길 대구 도시에 가기!', [{ id: 'y', icon: '🧫', label: '해 볼래!', sub: '성공 +' + won(t.missionPay) }, { id: 'n', icon: '🙅', label: '안 할래', sub: '+10만원' }], 'y') === 'y') { s.mission = t.missionTurns + 1; await this.tell('🧫', '쉿! 비밀 임무 시작', '친구와 같은 칸에서 만나면 들켜요', { cells: this.tagged('nest') }); } else this.money(n, 10); break;
       case 'pod':
         if (this.s.phase === 'countdown' && !s.saved) { s.saved = true; await this.tell('🛟', s.name + ' 탈출 포드 탑승!', '이제 살았다! +50만원', { party: true }); this.money(n, 50); } else { this.money(n, 15); await this.tell('🛟', '탈출 포드 점검', '+15만원', { t: 1.2 }); } break;
       case 'safe': { this.s.hidden[n] = 1; const had = this.s.bugs[n]; delete this.s.bugs[n]; this.money(n, 20); await this.tell('⛑️', had ? '꼬물이를 떼어 냈어요!' : '여기는 안전해요!', '+20만원, 다음 차례까지 사출 금지'); break; }
@@ -395,7 +394,7 @@ export class Game {
   async wormHit(n, i) {
     await this.v.worm([i]); this.hurt(i); const to = (i + rnd(3, 7)) % this.size; await this.tell('🐛', '꿀꺽… 퉤!', '모래벌레가 ' + ro(this.board[to].name) + ' 던졌어요', { t: 1.5 }); this.s.worm.cells = []; await this.fly(n, to);
   }
-  hurt(i) { const l = this.lots(i); if (!l.length) return false; for (const b of l) if (b.level > 1) b.level--; this.s.trouble[i] = 2; this.v.land(i); return true; }
+  hurt(i) { const l = this.lots(i); if (!l.length) return false; this.s.trouble[i] = 2; this.v.land(i); return true; }
   async arriveSpecial(n, i) {
     if (this.s.map === 'dune') {
       if (this.s.worm.warn && this.s.worm.cells.includes(i)) { await this.wormHit(n, i); return true; }
@@ -480,17 +479,17 @@ export class Game {
   }
   async warp(id, turns) {
     const s = this.s, rounds = s.span <= 600 ? 3 : 4; s.visits.push(id);
-    s.home = { owned: s.owned, events: s.events, fest: s.fest, fair: s.fair, night: s.night, seats: this.seats.map(x => ({ cell: x.cell, trapped: !!x.trapped, travel: !!x.travel, boss: x.boss })) };
-    Object.assign(s, { map: id, owned: {}, events: [], fest: null, fair: null, night: false, hidden: {}, trouble: {}, bugs: {}, reign: null, count: 0, radar: 0, phase: 'open', trip: { rounds, done: 0, turns } });
+    s.home = { events: s.events, fair: s.fair, night: s.night }; // 건물, 땅 주인, 말의 자리는 그대로 가지고 가요
+    Object.assign(s, { map: id, events: [], fair: null, night: false, hidden: {}, trouble: {}, bugs: {}, reign: null, count: 0, radar: 0, phase: 'open', trip: { rounds, done: 0, turns } });
     if (id === 'dune') Object.assign(s, { green: MAPS.dune.tune.greenStart, worm: { warn: false, rest: 1, cells: [] } }); else s.prowl = rnd(18, 30);
-    for (const x of this.seats) Object.assign(x, { cell: 0, trapped: false, travel: false, boss: {}, spice: 0, mission: 0, eject: false, saved: false, mask: false, revive: false, slow: false, extra: 0, fate: undefined });
+    for (const x of this.seats) Object.assign(x, { spice: 0, mission: 0, eject: false, saved: false, mask: false, revive: false, slow: false, extra: 0, fate: undefined });
     this.bind(); await this.v.world(id, rounds); if (this.dead) throw STOP; if (id === 'dune') this.seats.forEach(x => this.spice(x.i, this.t.spiceStart)); this.push();
   }
-  async back() { // 집으로: 여기서 지은 건물은 제값에 팔려요
-    const s = this.s, h = s.home, got = this.seats.map(x => { let v = s.map === 'dune' ? x.spice * this.spicePrice() : 0; for (const i in s.owned) for (const b of this.lots(i)) if (b.seat === x.i) v += this.worth(this.board[i], b); return v; });
-    await this.tell('🏠', '대구로 돌아가요!', '지은 건물은 제값에 팔려요', { t: 2, party: true }); got.forEach((v, n) => this.money(n, v)); await this.wait(1.2);
-    Object.assign(s, { map: 'daegu', owned: h.owned, events: h.events, fest: h.fest, fair: h.fair || null, night: h.night, trip: null, home: null, worm: null, reign: null, count: 0, radar: 0, phase: null, hidden: {}, trouble: {}, bugs: {} });
-    this.seats.forEach((x, n) => Object.assign(x, h.seats[n], { spice: 0, mission: 0, eject: false, saved: false, mask: false, revive: false, slow: false, extra: 0, fate: undefined }));
+  async back() { // 집으로: 건물은 모두 그대로, 남은 스파이스는 돈으로
+    const s = this.s, h = s.home, dune = s.map === 'dune', got = this.seats.map(x => dune ? x.spice * this.spicePrice() : 0);
+    await this.tell('🏠', '대구로 돌아가요!', dune ? '건물은 그대로! 스파이스는 돈으로 바꿔요' : '건물은 모두 그대로예요', { t: 2, party: true }); got.forEach((v, n) => this.money(n, v)); await this.wait(1.2);
+    Object.assign(s, { map: 'daegu', events: h.events, fair: h.fair || null, night: h.night, trip: null, home: null, worm: null, reign: null, count: 0, radar: 0, phase: null, hidden: {}, trouble: {}, bugs: {} });
+    this.seats.forEach((x, n) => Object.assign(x, { spice: 0, mission: 0, eject: false, saved: false, mask: false, revive: false, slow: false, extra: 0, fate: undefined }));
     this.bind(); await this.v.world('daegu'); if (this.dead) throw STOP; this.push();
   }
   async duneRound(rest) { // rest: 남은 바퀴

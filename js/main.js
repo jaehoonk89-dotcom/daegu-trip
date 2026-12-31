@@ -116,7 +116,7 @@ const view = {
   async world(id, rounds) { // 차원문이 화면을 덮는 동안 판을 바꿔요
     const w = el('div', 'warp', '<i></i><b></b>'), g = game; w.lastChild.textContent = MAPS[id].icon; document.body.append(w); dock(null); play('fly'); await sleep(900); world.pinned = false; $('mapBtn').textContent = '🗺️';
     try { await world.loadMap(id); world.warm(); paintTheme(id); lay(g); world.night(!!g.s.night); music(id); world.overview(true); await sleep(350); } finally { w.classList.add('out'); setTimeout(() => w.remove(), 700); }
-    if (g !== game) return; play('win'); if (id !== 'daegu' && g.seats.some(s => !s.cpu)) { paused = true; await new Promise(r => rules(id, '출발! 🌀', r, rounds + '바퀴 놀고 대구로 돌아와요')); paused = false; } else await this.wait(1.2);
+    if (g !== game) return; play('win'); if (id !== 'daegu' && g.seats.some(s => !s.cpu)) { paused = true; await new Promise(r => rules(id, '출발! 🌀', r, '🏠 우리 건물은 그대로 있어요!<br>' + rounds + '바퀴 놀고 대구로 돌아와요')); paused = false; } else await this.wait(1.2);
   },
   async intro(g) { world.overview(true); if (!g.seen) await new Promise(r => rules(g.s.map, '시작! 🎲', r)); },
   async finish(g) {
@@ -161,7 +161,7 @@ function tilt() { if (!stage.turn || document.querySelector('.tilt')) return; co
 const head = () => el('div', 'brand', '<h1 class="logo"><span>쿵쿵</span>대구여행</h1><p>주사위로 대구 한 바퀴! <b>3D 보드게임</b></p>');
 const STEPS = '<p class="why"><b>💙 대구를 널리 알리려고 만든 공익 게임이에요</b><small>돈을 받지 않아요 · 대구시 공식 게임은 아니에요</small></p><div class="steps"><div><img src="img/step1.webp" alt=""><b>주사위 굴리고</b></div><div><img src="img/step2.webp" alt=""><b>대구 명물 세우고</b></div><div><img src="img/step3.webp" alt=""><b>통행료 받으면 끝!</b></div></div><p class="facts"><span>🙂 1~4명</span><span>⏱️ 10~30분</span><span>🤖 혼자도 돼요</span></p>';
 function title() {
-  let saved = store.get('kk-save'); if (saved && saved.v !== 6) { store.set('kk-save', null); saved = null; } if (saved) known(saved.seats); // 옛 판은 규칙이 달라요
+  let saved = store.get('kk-save'); if (saved && (saved.v !== 6 || saved.home?.seats)) { store.set('kk-save', null); saved = null; } if (saved) known(saved.seats); // 옛 판은 규칙이 달라요
   const p = el('div', 'start', STEPS), prog = el('div', 'prog', '<i></i>'), go = button('go play', '맵 펼치는 중…', () => seats()); go.disabled = true;
   const ready = () => { prog.hidden = true; go.disabled = false; go.textContent = '▶ 게임 시작!'; world.m.board.forEach((c, i) => world.sync(i, [], null)); world.night(false); world.showcase(false); world.showcase(true); world.orbit(stage.w > stage.h ? 0 : 1.2); setTimeout(() => world.warm(), 60); };
   p.append(prog, go); if (saved) p.append(button('wide', '⏯️ 하던 판 이어서 하기', () => resume(saved))); const two = el('div', 'two'); two.append(button('wide', '📖 놀이 방법', () => rules('daegu', '알겠어요', title)), button('wide', '🎪 축제 달력', () => calendar(title))); if (stage.phone && (stage.turn || !opt.land)) two.append(button('wide', opt.land ? '🔄 세로로' : '🔄 가로로', () => turn(title))); p.append(two); screen('title', head(), el('div', 'grow'), p);

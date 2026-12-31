@@ -100,49 +100,38 @@ const daegu = {
     spot('저금통', 'fund', '🐷', '#ffb3c1'), city('범어동', 'D', '🎨', '지하 예술거리'), city('간송미술관', 'D', '🖼️', '나무 기둥 미술관'), city('라이온즈파크', 'D', '⚾', '여덟 모서리 야구장'), city('수성못', 'D', '🦢', '오리배와 음악분수'),
   ],
 };
+// 차원문 너머: 도시와 건물은 대구 그대로, 도시가 아닌 칸과 풍경만 바뀌어요
+const over = (list, tag) => daegu.board.map((c, i) => c.kind === 'city' ? { ...c, tags: tag(c) } : list[i]);
+const HOME = { h: daegu.h, size: daegu.size, salary: daegu.salary, tier: daegu.tier, jail: 10, skin: 136.4, regions: daegu.regions, types: daegu.types, spots, water: daegu.water, sets: daegu.sets };
 const EYE = '#7fb0ee', BACK = '#cf97e6', SPICE = '#ffa24a';
 const dune = {
   id: 'dune', title: '사막별 황금의 길', logo: ['황금의 길', '사막별'], short: '사막별', icon: '🏜️', blurb: '스파이스를 모으고 모래벌레를 피해요', made: '우리가 만든 사막별!',
-  h: 120, size: 28.8, salary: 50, tier: { A: 0, B: 1, C: 2, D: 3 }, jail: 8,
+  ...HOME,
   sky: ['#e99a56', '#ffe2ab'], ground: '#e6b46c', center: '#d69654', cell: '#fff0cf', theme: '#d9641e',
-  regions: { A: { name: '사막 부족', icon: '🏜️', color: '#d99a3c' }, B: { name: '예언 신전', icon: '🏛️', color: '#e8b820' }, C: { name: '별길 조합', icon: '🟠', color: '#ee7429' }, D: { name: '황제 심장부', icon: '👑', color: '#bd5340' } },
   escape: { title: '이단 심문소 탈출!', icon: '💰', label: '벌금 내기', lock: '🔒' },
-  types: { market: ['향신료 가게', '🏺'], house: ['바위집', '⛺'], tower: ['바람 망루', '🗼'], hotel: ['오아시스 여관', '🌴'], park: ['스파이스 채굴차', '🚜'], mark: ['명소', '🕌'] },
-  markets: {}, shops: {}, water: [], sets: [],
   rules: [['✨', '스파이스 하나마다 내 통행료 +5%'], ['🐛', '반짝이는 칸은 모래벌레가 덮쳐요!'], ['👑', '의회에 먼저 가면 신황제! 통행료 2배'], ['🔮', '카드로 미래도 보고 되살아나기도 해요']],
   tune: { spiceStart: 3, spiceField: 6, spicePass: 2, greenStart: 10, greenWater: 6, greenEvent: 8, wormCells: 2, reignRounds: 2, reignToll: 2, tax: 10 },
-  board: [
-    spot('스파이스 배급소', 'start', '🧂', '#ffcf6b'), city('물옷 초소', 'A', '🥽', '커다란 물옷', 'sand'), spot('예언의 파편', 'vision', '👁️', EYE), city('바위 은신처', 'A', '⛰️', '바위 마을', 'sand'), spot('스파이스 밭', 'field', '✨', SPICE, 'sand'),
-    city('모래송어 웅덩이', 'A', '🐟', '송어 분수', 'sand', 'water'), spot('되살이의 대가', 'price', '🔮', BACK), city('바람덫 마을', 'A', '🌬️', '바람덫 탑', 'sand', 'water'),
-    spot('이단 심문소', 'jail', '⛓️', '#b094ab'), city('신전 회랑', 'B', '🏛️', '금빛 회랑'), spot('예언의 파편', 'vision', '👁️', EYE), city('순례자 관문', 'B', '🚪', '높은 관문'), spot('스파이스 밭', 'field', '✨', SPICE, 'sand'),
-    city('사제 재판소', 'B', '⚖️', '저울 탑'), spot('되살이의 대가', 'price', '🔮', BACK), city('종소리 첨탑', 'B', '🔔', '큰 종 탑'),
-    spot('안개 쉼터', 'blind', '🌫️', '#ffc08a'), city('항법사 수조', 'C', '🟠', '주황 수조'), spot('예언의 파편', 'vision', '👁️', EYE), city('되살림 탱크', 'C', '🧪', '보글보글 탱크'), spot('스파이스 밭', 'field', '✨', SPICE),
-    city('위장 시장', 'C', '🎭', '천 개의 가면'), spot('되살이의 대가', 'price', '🔮', BACK), city('별배 항구', 'C', '🚢', '거대한 별배'),
-    spot('황금의 길 의회', 'council', '👑', '#ffd650'), city('스파이스 대창고', 'D', '📦', '스파이스 산', 'sand'), spot('예언의 파편', 'vision', '👁️', EYE), city('벌레 나루', 'D', '🐛', '벌레 타는 곳', 'sand'), spot('스파이스 밭', 'field', '✨', SPICE, 'sand'),
-    city('황금 정원', 'D', '🌿', '사막 정원', 'water'), spot('되살이의 대가', 'price', '🔮', BACK), city('황제 옥좌', 'D', '🪑', '신황제 옥좌'),
-  ],
+  board: over({
+    0: spot('스파이스 배급소', 'start', '🧂', '#ffcf6b'), 2: spot('예언의 파편', 'vision', '👁️', EYE), 4: spot('스파이스 밭', 'field', '✨', SPICE, 'sand'), 7: spot('되살이의 대가', 'price', '🔮', BACK),
+    10: spot('이단 심문소', 'jail', '⛓️', '#b094ab'), 12: spot('예언의 파편', 'vision', '👁️', EYE), 17: spot('스파이스 밭', 'field', '✨', SPICE, 'sand'), 20: spot('황금의 길 의회', 'council', '👑', '#ffd650'),
+    21: spot('되살이의 대가', 'price', '🔮', BACK), 23: spot('예언의 파편', 'vision', '👁️', EYE), 25: spot('스파이스 밭', 'field', '✨', SPICE, 'sand'), 29: spot('되살이의 대가', 'price', '🔮', BACK),
+    30: spot('안개 쉼터', 'blind', '🌫️', '#ffc08a'), 32: spot('스파이스 밭', 'field', '✨', SPICE, 'sand'), 35: spot('예언의 파편', 'vision', '👁️', EYE),
+  }, c => daegu.water.includes(c.name) ? ['water'] : c.region === 'A' || c.region === 'D' ? ['sand'] : []),
 };
 const SIG = '#7fdc9d', VENT = '#a3aecb', LAB = '#8fd9ee', POD = '#ffce62';
 const hive = {
   id: 'hive', title: '꼬물 우주선 대탈출', logo: ['대탈출!', '꼬물 우주선'], short: '꼬물 우주선', icon: '👾', blurb: '숨은 꼬물이를 피해 탈출해요', made: '우리가 탈출한 우주선!',
-  h: 120, size: 28.8, salary: 50, tier: { A: 0, B: 1, C: 3, D: 2 }, jail: 8, dark: true,
+  ...HOME, dark: true,
   sky: ['#0d1030', '#3b3f7c'], ground: '#3d4670', center: '#464e70', cell: '#eef2ff', theme: '#4a63d8',
-  regions: { A: { name: '선원 구역', icon: '🧑‍🚀', color: '#5b94dc' }, B: { name: '연구 구역', icon: '🔬', color: '#3fb7c0' }, C: { name: '버려진 수송선', icon: '🚨', color: '#e2555a' }, D: { name: '꼬물이 둥지', icon: '🥚', color: '#58b14c' } },
   escape: { title: '에어락 탈출!', icon: '🔧', label: '문 고치기', lock: '🔒' },
-  types: { market: ['방어 격벽', '🚧'], house: ['잠자는 캡슐', '🛏️'], tower: ['감시탑', '🗼'], hotel: ['산소 정원', '🌿'], park: ['로봇 초소', '🤖'], mark: ['비밀 기지', '🛰️'] },
-  markets: {}, shops: {}, water: [], sets: [],
-  rules: [['👾', '숨은 꼬물이와 만나면 간질간질!'], ['🧫', '비밀 임무는 초록 둥지까지 가기'], ['🚀', '사출권으로 앞 친구를 우주로 슝!'], ['🛟', '자폭 경보가 울리면 탈출 포드로!']],
+  rules: [['👾', '숨은 꼬물이와 만나면 간질간질!'], ['🧫', '비밀 임무는 물길 대구 도시까지 가기'], ['🚀', '사출권으로 앞 친구를 우주로 슝!'], ['🛟', '자폭 경보가 울리면 탈출 포드로!']],
   tune: { bugTurns: 3, burstRange: 2, burstTake: 20, prowl: [2, 4], ping: 6, missionTurns: 3, missionPay: 80, missionFine: 10, countRounds: 4, survive: 100, lost: 50, trackGift: 10 },
-  board: [
-    spot('보급 도킹장', 'start', '🛰️', '#8ab8ff'), city('잠자는 캡슐방', 'A', '🛏️', '캡슐 탑'), spot('수상한 신호', 'signal', '📡', SIG), city('우주 식당', 'A', '🍽️', '빙글 식탁'), spot('환풍구', 'vent', '🕳️', VENT, 'danger'),
-    city('별빛 온실', 'A', '🌱', '유리 온실'), spot('비밀 연구소', 'lab', '🧫', LAB), city('정비 창고', 'A', '🔧', '로봇 팔 창고'),
-    spot('에어락', 'jail', '🚪', '#e68686'), city('표본실', 'B', '🧪', '큰 표본 병'), spot('수상한 신호', 'signal', '📡', SIG), city('유리 실험실', 'B', '🔬', '유리 돔 실험실'), spot('탈출 포드', 'pod', '🛟', POD, 'pod'),
-    city('로봇 의무실', 'B', '🤖', '의사 로봇'), spot('환풍구', 'vent', '🕳️', VENT, 'danger'), city('컴퓨터실', 'B', '🖥️', '커다란 컴퓨터'),
-    spot('안전 대피소', 'safe', '⛑️', '#7fd6b4'), city('어두운 화물칸', 'C', '📦', '쌓인 화물', 'danger'), spot('수상한 신호', 'signal', '📡', SIG), city('삐걱 복도', 'C', '🚨', '휘어진 복도', 'danger'), spot('환풍구', 'vent', '🕳️', VENT, 'danger'),
-    city('녹슨 조종실', 'C', '🕹️', '낡은 조종석', 'danger'), spot('비밀 연구소', 'lab', '🧫', LAB), city('텅 빈 엔진실', 'C', '⚙️', '거대 엔진', 'danger'),
-    spot('중앙 통제실', 'control', '🎛️', '#ffb27a'), city('알 방', 'D', '🥚', '커다란 알', 'nest'), spot('수상한 신호', 'signal', '📡', SIG), city('끈적 통로', 'D', '💦', '끈적 동굴', 'nest'), spot('탈출 포드', 'pod', '🛟', POD, 'pod'),
-    city('여왕의 방', 'D', '👾', '꼬물 여왕', 'nest'), spot('환풍구', 'vent', '🕳️', VENT, 'danger'), city('탈출선 격납고', 'D', '🚀', '탈출선'),
-  ],
+  board: over({
+    0: spot('보급 도킹장', 'start', '🛰️', '#8ab8ff'), 2: spot('수상한 신호', 'signal', '📡', SIG), 4: spot('환풍구', 'vent', '🕳️', VENT, 'danger'), 7: spot('비밀 연구소', 'lab', '🧫', LAB),
+    10: spot('에어락', 'jail', '🚪', '#e68686'), 12: spot('수상한 신호', 'signal', '📡', SIG), 17: spot('탈출 포드', 'pod', '🛟', POD, 'pod'), 20: spot('안전 대피소', 'safe', '⛑️', '#7fd6b4'),
+    21: spot('환풍구', 'vent', '🕳️', VENT, 'danger'), 23: spot('수상한 신호', 'signal', '📡', SIG), 25: spot('비밀 연구소', 'lab', '🧫', LAB), 29: spot('환풍구', 'vent', '🕳️', VENT, 'danger'),
+    30: spot('중앙 통제실', 'control', '🎛️', '#ffb27a'), 32: spot('수상한 신호', 'signal', '📡', SIG), 35: spot('탈출 포드', 'pod', '🛟', POD, 'pod'),
+  }, c => c.region === 'D' ? ['nest'] : c.region === 'C' ? ['danger'] : []),
 };
 export const MAPS = { daegu, dune, hive };
 export const COLORS = ['#eb4646', '#3f7fe8', '#f2a900', '#3faa58'];
